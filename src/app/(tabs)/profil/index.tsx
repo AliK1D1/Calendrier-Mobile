@@ -2,7 +2,7 @@ import Constants from "expo-constants";
 import { router } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useRef, useState } from "react";
-import { Keyboard, Pressable, Text, View } from "react-native";
+import { Alert, Keyboard, Pressable, Text, View } from "react-native";
 
 import { AppearanceCard } from "@/components/appearance-card";
 import { Avatar } from "@/components/avatar";
@@ -15,6 +15,7 @@ import { Stepper } from "@/components/steppers";
 import { useToast } from "@/components/toast";
 import { Toggle } from "@/components/toggle";
 import { Button, Card, Chip, ErrorText, Field, Footnote, Heading, Label, Loading, Muted, Notice, Row, Screen, Section, Segmented } from "@/components/ui";
+import { DELETE_ACCOUNT_TEXT, deleteMyAccount } from "@/features/account";
 import { shiftClock } from "@/features/blocks";
 import { countTap, NO_TAPS, quackMessage, tapHint, type TapState } from "@/features/canard";
 import { isMagicWord } from "@/features/fileAttente";
@@ -136,6 +137,9 @@ function ProfileForms({
   const pv = useSave();
   const ol = useSave();
   const [signingOut, setSigningOut] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const toast = useToast();
   const [queue, setQueue] = useState(false);
   const shownName = data.profile?.display_name || t.home.user;
 
@@ -158,6 +162,28 @@ function ProfileForms({
       }),
       "Réglage enregistré.",
     );
+  }
+
+  // « Supprimer mon compte » : confirmation, puis la session disparaît et l'app revient
+  // toute seule à l'écran de connexion (features/account.ts).
+  function confirmDelete() {
+    if (deleting || signingOut) return;
+    Alert.alert(DELETE_ACCOUNT_TEXT.confirmTitle, DELETE_ACCOUNT_TEXT.confirmBody, [
+      { text: t.common.cancel, style: "cancel" },
+      {
+        text: DELETE_ACCOUNT_TEXT.title,
+        style: "destructive",
+        onPress: () => {
+          setDeleting(true);
+          setDeleteError(null);
+          void deleteMyAccount(supabase).then((r) => {
+            setDeleting(false);
+            if (r.ok) toast.show(DELETE_ACCOUNT_TEXT.done);
+            else setDeleteError(r.error);
+          });
+        },
+      },
+    ]);
   }
 
   return (
@@ -266,6 +292,13 @@ function ProfileForms({
           }}
         />
       </ListGroup>
+
+      <Section>
+        <ListGroup footer={DELETE_ACCOUNT_TEXT.footer}>
+          <ListRow icon="trash" destructive chevron={false} title={deleting ? DELETE_ACCOUNT_TEXT.deleting : DELETE_ACCOUNT_TEXT.title} onPress={confirmDelete} />
+        </ListGroup>
+        {deleteError ? <ErrorText>{deleteError}</ErrorText> : null}
+      </Section>
       <VersionFootnote />
       {queue ? <QueueGag onClose={() => setQueue(false)} /> : null}
     </Screen>
