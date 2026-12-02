@@ -40,6 +40,31 @@ maintenant », connexion Google.
    Jamais la clé `service_role` dans ces fichiers.
 4. `npm start`, puis scanne le code QR avec Expo Go (Android) ou l'appareil photo (iPhone).
 
+## Publier avec EAS Update (ouvrir l'app dans Expo Go sans ton PC)
+
+Une seule fois, sur ton PC, dans ce dossier :
+
+```bash
+npm install -g eas-cli
+eas login
+eas init                 # crée le projet Expo et écrit son id dans app.json (à commiter)
+```
+
+Ensuite, à chaque nouvelle version :
+
+```bash
+eas update --branch main --message "v1"
+```
+
+Sur l'iPhone : connecte-toi au même compte dans Expo Go, puis ouvre Freecrew depuis l'onglet de
+ton compte (ou scanne le code QR de la page de la mise à jour sur expo.dev). `runtimeVersion`
+suit le SDK (`exposdk:58.0.0`) : quand Expo Go passe à un nouveau SDK, il faut mettre le projet
+à jour (`npx expo install expo@latest --fix`) puis republier.
+
+Dans Expo Go, il manque : la carte Apple Plans (pas de carte, le reste de l'écran marche),
+l'interrupteur Material sur Android (interrupteur simple à la place) et, sur Android seulement,
+les notifications poussées. Tout le reste fonctionne.
+
 ## Installer un vrai APK (Android)
 
 Avec un compte Expo gratuit : `npx eas-cli@latest build -p android --profile preview`. Le
