@@ -28,7 +28,7 @@ import { hapticQuack, hapticSelect } from "@/services/haptics";
 import { t } from "@/services/i18n";
 import { useAuthed, useSession } from "@/services/session";
 import { oublierCeTelephone } from "@/services/notifications";
-import { SITE_URL } from "@/services/site";
+import { PRIVACY_URL, SITE_URL } from "@/services/site";
 import { useLoad } from "@/services/use-load";
 import { space } from "@/theme/colors";
 import { type } from "@/theme/tokens";
@@ -238,6 +238,7 @@ function ProfileForms({
             title="Masquer le titre de mes cours"
             trailing={<Toggle value={hide} onValueChange={changeHide} accessibilityLabel="Masquer le titre de mes cours" />}
           />
+          <ListRow icon="info" title={t.auth.privacyLink} onPress={() => void WebBrowser.openBrowserAsync(PRIVACY_URL)} />
         </ListGroup>
         <Message msg={pv.msg} />
       </Section>
