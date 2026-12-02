@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, View } from "react-native";
 
 import { BrandHeader } from "@/components/brand";
+import { PrivacyLink } from "@/components/privacy-link";
 import { Button, Card, ErrorText, Field, Muted, Screen } from "@/components/ui";
 import { loginErrorCode, normalizeEmail, validateLogin } from "@/features/auth";
 import { t } from "@/services/i18n";
@@ -79,6 +80,7 @@ export default function Connexion() {
             {t.auth.createAccount}
           </Link>
         </View>
+        <PrivacyLink />
       </Screen>
     </KeyboardAvoidingView>
   );

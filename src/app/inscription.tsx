@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform } from "react-native";
 
+import { PrivacyLink } from "@/components/privacy-link";
 import { Button, Card, ErrorText, Field, Footnote, Screen } from "@/components/ui";
 import { space } from "@/theme/colors";
 import { normalizeEmail } from "@/features/auth";
@@ -118,6 +119,7 @@ export default function Inscription() {
           <ErrorText>{error}</ErrorText>
           <Button label={ts.submit} onPress={() => void submit()} busy={busy} disabled={!supabase} />
         </Card>
+        <PrivacyLink />
       </Screen>
     </KeyboardAvoidingView>
   );
