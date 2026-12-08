@@ -2,10 +2,14 @@ import * as DocumentPicker from "expo-document-picker";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import { formatDistanceStrict } from "date-fns";
+import { formatInTimeZone } from "date-fns-tz";
+import { router } from "expo-router";
 import { useState } from "react";
 import { Alert } from "react-native";
 
+import { AgendaSheet } from "@/components/agenda-sheet";
 import { ListGroup, ListRow } from "@/components/list";
+import { Sheet } from "@/components/sheet";
 import { useToast } from "@/components/toast";
 import { Toggle } from "@/components/toggle";
 import { Body, Button, Card, Chip, ErrorText, Field, Footnote, Heading, Loading, Muted, Notice, Row, Screen, Section } from "@/components/ui";
@@ -18,23 +22,27 @@ import {
   parseCalendarsView,
   type Provider,
 } from "@/features/calendars";
+import { type AgendaList, connectorTitles, parseAgendaList, setConnectorPlace } from "@/features/agendas";
+import { dayLabelFr } from "@/features/agenda";
 import { confirmIcs, previewIcsText } from "@/features/ics";
 import type { IcsPreview } from "@/lib/import/ics";
 import { dateFnsLocale } from "@/lib/i18n/format";
 import { ICS_MAX_BYTES } from "@/lib/import/limits";
-import { getMyPlaces, getMyProfile } from "@/lib/profile";
+import { getMyBusyBlocks, getMyPlaces, getMyProfile } from "@/lib/profile";
+import type { ConnectorTitleGroup } from "@/lib/scheduling/connectorPlaces";
+import { TIME_ZONE } from "@/lib/scheduling/time";
 import { calendarsAction, fetchCalendars } from "@/services/calendars-api";
-import { t } from "@/services/i18n";
+import { locale, t } from "@/services/i18n";
 import { useAuthed } from "@/services/session";
-import { SITE_URL } from "@/services/site";
 import { useLoad } from "@/services/use-load";
 
 const tp = t.profile;
 const ti = t.schedule.ics;
 const ts = tp.subscriptions;
+const tc = t.schedule.connectorPlaces;
 
 const ago = (at: string | null) =>
-  at ? formatDistanceStrict(new Date(at), new Date(), { addSuffix: true, locale: dateFnsLocale("fr") }) : null;
+  at ? formatDistanceStrict(new Date(at), new Date(), { addSuffix: true, locale: dateFnsLocale(locale) }) : null;
 
 /**
  * « Mes agendas » : tout ce qui remplit l'horaire sans l'entrer à la main, comme sur le site.
@@ -45,13 +53,21 @@ export default function Calendriers() {
   const { supabase, userId } = useAuthed();
   const toast = useToast();
   const { data, error, refreshing, refresh, reload } = useLoad(async () => {
-    const [view, places, profile] = await Promise.all([
+    const [view, allPlaces, profile, rows] = await Promise.all([
       fetchCalendars(supabase).then(parseCalendarsView),
       getMyPlaces(supabase, userId),
       getMyProfile(supabase, userId),
+      getMyBusyBlocks(supabase, userId),
     ]);
     const homeId = profile?.home_place_id ?? null;
-    return { view, places: places.filter((p) => p.id !== homeId) };
+    const today = formatInTimeZone(new Date(), TIME_ZONE, "yyyy-MM-dd");
+    return {
+      view,
+      homeId,
+      allPlaces,
+      places: allPlaces.filter((p) => p.id !== homeId),
+      titles: connectorTitles(rows, today),
+    };
   }, `${userId}:calendriers`);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -65,6 +81,12 @@ export default function Calendriers() {
   const [url, setUrl] = useState("");
   const [name, setName] = useState("");
   const [busySub, setBusySub] = useState(true);
+
+  // Choix des agendas lus (Google : plusieurs ; Outlook : un seul).
+  const [agendas, setAgendas] = useState<{ provider: Provider; list: AgendaList } | null>(null);
+  const [agendaError, setAgendaError] = useState<string | null>(null);
+  // Lieu des événements d'un titre Google ou Outlook.
+  const [titleFor, setTitleFor] = useState<ConnectorTitleGroup | null>(null);
 
   async function run(key: string, body: Record<string, unknown>, ok?: string) {
     setBusy(key);
@@ -110,6 +132,43 @@ export default function Calendriers() {
         onPress: () => void run(`disconnect:${provider}`, { action: "disconnect", provider }, texts.disconnected),
       },
     ]);
+  }
+
+  async function openAgendas(provider: Provider) {
+    setBusy(`agendas:${provider}`);
+    setMessage(null);
+    const r = await calendarsAction(supabase, { action: "calendars.list", provider });
+    setBusy(null);
+    if (!r.ok) return setMessage({ ok: false, text: r.error });
+    const list = parseAgendaList(r);
+    if (list.calendars.length === 0) return setMessage({ ok: false, text: "Aucun agenda trouvé dans ce compte." });
+    setAgendaError(null);
+    setAgendas({ provider, list });
+  }
+
+  async function saveAgendas(ids: string[]) {
+    if (!agendas) return;
+    const provider = agendas.provider;
+    setBusy("agendas:save");
+    setAgendaError(null);
+    const r = await calendarsAction(supabase, { action: "calendars.choose", provider, ids });
+    setBusy(null);
+    if (!r.ok) return setAgendaError(r.error);
+    setAgendas(null);
+    toast.show(r.text ?? (provider === "google" ? tp.google.chosen : tp.outlook.chosen));
+    void reload();
+  }
+
+  async function chooseTitlePlace(group: ConnectorTitleGroup, placeId: string | null) {
+    setTitleFor(null);
+    setBusy(`title:${group.source}:${group.title}`);
+    setMessage(null);
+    const r = await setConnectorPlace(supabase, { source: group.source, title: group.title, placeId });
+    setBusy(null);
+    if (!r.ok) return setMessage({ ok: false, text: r.error });
+    const name = data?.allPlaces.find((p) => p.id === placeId)?.name ?? "";
+    toast.show(placeId ? tc.saved(group.title, name) : tc.forgotten(group.title));
+    void reload();
   }
 
   async function pickIcs() {
@@ -188,9 +247,39 @@ export default function Calendriers() {
               busy={busy}
               onConnect={() => void connect(p)}
               onSync={() => void run(`sync:${p}`, { action: "sync", provider: p })}
+              onChoose={() => void openAgendas(p)}
               onDisconnect={() => disconnect(p)}
             />
           ))}
+
+          {data && data.titles.length > 0 ? (
+            <Section>
+              <Heading>{tc.title}</Heading>
+              <Muted>{tc.intro}</Muted>
+              {data.allPlaces.length === 0 ? (
+                <ListGroup footer={`${tc.noPlacesA}${tc.noPlacesLink}${tc.noPlacesB}`}>
+                  <ListRow icon="pin" title={tc.noPlacesLink} onPress={() => router.push("/lieux")} />
+                </ListGroup>
+              ) : (
+                <ListGroup>
+                  {data.titles.map((g) => {
+                    const place = data.allPlaces.find((p) => p.id === g.placeId);
+                    const key = `title:${g.source}:${g.title}`;
+                    return (
+                      <ListRow
+                        key={key}
+                        icon={g.placeId ? "pin" : "alert"}
+                        title={`${g.title} · ${g.source === "google" ? "Google" : "Outlook"}`}
+                        subtitle={`${place ? place.name : busy === key ? tp.google.oneMoment : tc.pick} — ${tc.times(g.count, dayLabelFr(g.nextDay))}`}
+                        accessibilityHint={tc.placeLabel(g.title)}
+                        onPress={busy ? undefined : () => setTitleFor(g)}
+                      />
+                    );
+                  })}
+                </ListGroup>
+              )}
+            </Section>
+          ) : null}
 
           <Section>
             <Heading>{ts.title}</Heading>
@@ -309,9 +398,25 @@ export default function Calendriers() {
         {!preview ? <ErrorText>{icsError}</ErrorText> : null}
       </Section>
 
-      <ListGroup footer="Choisir quels agendas Google ou Outlook lire, et le lieu de chaque événement : sur le site, pour l'instant.">
-        <ListRow icon="external" title="Ouvrir mon profil sur le site" chevron={false} onPress={() => void WebBrowser.openBrowserAsync(`${SITE_URL}/profil#google`)} />
-      </ListGroup>
+      {agendas ? (
+        <AgendaSheet
+          provider={agendas.provider}
+          list={agendas.list}
+          busy={busy === "agendas:save"}
+          error={agendaError}
+          onSave={(ids) => void saveAgendas(ids)}
+          onClose={() => setAgendas(null)}
+        />
+      ) : null}
+      {titleFor && data ? (
+        <TitlePlaceSheet
+          group={titleFor}
+          places={[...data.allPlaces.filter((p) => p.id === data.homeId), ...data.places]}
+          homeId={data.homeId}
+          onSave={(placeId) => void chooseTitlePlace(titleFor, placeId)}
+          onClose={() => setTitleFor(null)}
+        />
+      ) : null}
     </Screen>
   );
 }
@@ -322,6 +427,7 @@ function ConnectorCard({
   busy,
   onConnect,
   onSync,
+  onChoose,
   onDisconnect,
 }: {
   provider: Provider;
@@ -329,6 +435,7 @@ function ConnectorCard({
   busy: string | null;
   onConnect: () => void;
   onSync: () => void;
+  onChoose: () => void;
   onDisconnect: () => void;
 }) {
   const texts = provider === "google" ? tp.google : tp.outlook;
@@ -347,6 +454,11 @@ function ConnectorCard({
             subtitle={c.lastSyncError ? c.lastSyncError : `${texts.lastSync} : ${ago(c.lastSyncedAt) ?? texts.notYet}`}
             onPress={busy ? undefined : onSync}
           />
+          <ListRow
+            icon="calendar"
+            title={busy === `agendas:${provider}` ? texts.oneMoment : provider === "google" ? tp.google.chooseCalendars : tp.outlook.chooseCalendar}
+            onPress={busy ? undefined : onChoose}
+          />
           <ListRow icon="key" title={texts.reconnect} onPress={busy ? undefined : onConnect} />
           <ListRow icon="close" title={texts.disconnect} destructive onPress={busy ? undefined : onDisconnect} />
         </ListGroup>
@@ -360,5 +472,39 @@ function ConnectorCard({
         />
       )}
     </Section>
+  );
+}
+
+/** Lieu des événements d'un titre Google ou Outlook (« Chimie » → Cégep). */
+function TitlePlaceSheet({
+  group,
+  places,
+  homeId,
+  onSave,
+  onClose,
+}: {
+  group: ConnectorTitleGroup;
+  places: { id: string; name: string }[];
+  homeId: string | null;
+  onSave: (placeId: string | null) => void;
+  onClose: () => void;
+}) {
+  const [placeId, setPlaceId] = useState<string | null>(group.placeId);
+  return (
+    <Sheet title={group.title} confirmLabel={t.common.save} confirmDisabled={placeId === group.placeId} onConfirm={() => onSave(placeId)} onClose={onClose}>
+      <Muted>{tc.times(group.count, dayLabelFr(group.nextDay))}</Muted>
+      <Body bold>{tc.placeLabel(group.title)}</Body>
+      <Row>
+        {places.map((p) => (
+          <Chip
+            key={p.id}
+            label={p.id === homeId ? t.schedule.block.homeNamed(p.name) : p.name}
+            selected={placeId === p.id}
+            onPress={() => setPlaceId(p.id)}
+          />
+        ))}
+        {group.placeId ? <Chip label={tc.forget} selected={placeId === null} onPress={() => setPlaceId(null)} /> : null}
+      </Row>
+    </Sheet>
   );
 }

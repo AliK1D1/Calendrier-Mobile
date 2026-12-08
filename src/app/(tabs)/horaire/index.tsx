@@ -330,12 +330,18 @@ export default function Horaire() {
           </Swap>
         ) : null}
 
-        <ListGroup footer="Les disponibilités ponctuelles se gèrent sur le site pour l'instant.">
+        <ListGroup>
           <ListRow
             icon="importFile"
             title="Mes agendas"
             subtitle="Google Agenda, Outlook, calendriers en ligne, fichier .ics"
             onPress={() => router.push("/calendriers")}
+          />
+          <ListRow
+            icon="calendar"
+            title={t.schedule.availability.title}
+            subtitle="« Ce samedi, je suis libre de 13 h à 18 h »"
+            onPress={() => router.push("/disponibilites")}
           />
           <ListRow icon="study" iconColor={c.success} title="Étude" subtitle="Planifier mes séances avant un examen" onPress={() => router.push("/etude")} />
           <ListRow icon="external" title="Ouvrir l'horaire sur le site" onPress={openSite} chevron={false} />
