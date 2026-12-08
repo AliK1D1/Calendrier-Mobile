@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { useState } from "react";
 import { Alert, View } from "react-native";
 
@@ -8,6 +9,7 @@ import { type SwipeAction, SwipeRow } from "@/components/swipe";
 import { Badge, Body, Button, Card, Divider, ErrorText, Fill, Meta, Muted, Row, type Tone } from "@/components/ui";
 import { dayOfInstant, namesSummary } from "@/features/display";
 import { cancelPlan, respondToPlan } from "@/features/actions";
+import type { LeaveByView } from "@/lib/plans/leaveBy";
 import { isAwaitingMe, type PlanView } from "@/lib/plans/view";
 import { t } from "@/services/i18n";
 import { useAuthed } from "@/services/session";
@@ -16,6 +18,32 @@ import { shape } from "@/theme/tokens";
 import { usePalette } from "@/theme/use-palette";
 
 const tp = t.plans;
+
+const MODE_ICON = { walk: "travel", bike: "bike", transit: "bus", car: "car" } as const;
+
+/** Quand partir de mon lieu d'avant (seulement pour moi), comme sur le site. */
+function LeaveBy({ leaveBy: l }: { leaveBy: LeaveByView }) {
+  const c = usePalette();
+  return (
+    <View
+      accessibilityLabel={tp.leaveBy}
+      style={{
+        gap: 2,
+        padding: space.md,
+        borderRadius: shape.control,
+        backgroundColor: c.background,
+        borderWidth: 1,
+        borderColor: l.warning ? c.warning : c.border,
+      }}
+    >
+      <Meta icon={MODE_ICON[l.mode]} color={c.text}>{l.detail ? `${l.main} · ${l.detail}` : l.main}</Meta>
+      {l.urgent ? <Body bold color={c.primary}>{l.urgent}</Body> : null}
+      {l.transit ? <Muted>{l.transit}</Muted> : null}
+      {l.warning ? <Meta icon="alert" color={c.warning}>{l.warning}</Meta> : null}
+      {l.note ? <Muted>{l.note}</Muted> : null}
+    </View>
+  );
+}
 
 /**
  * Un plan : la date en étiquette, quoi, quand, où, qui y va, et mes boutons de réponse.
@@ -81,6 +109,7 @@ export function PlanCard({ plan, onChanged, index = 0 }: { plan: PlanView; onCha
             ? "success"
             : "neutral";
   const done = plan.state !== "upcoming";
+  const live = !done;
   const goingNames = plan.going.map((g) => g.name);
   const canAnswer = plan.state === "upcoming" && plan.invited && !plan.isMine;
   // Glisser la carte : vers la droite pour accepter, vers la gauche pour refuser.
@@ -114,8 +143,15 @@ export function PlanCard({ plan, onChanged, index = 0 }: { plan: PlanView; onCha
         <Badge icon="group">{plan.groupName}</Badge>
         {plan.review ? <Badge tone="warning" icon="alert">{tp.reviewBadge}</Badge> : null}
       </Row>
-      {plan.review?.mine ? <Meta icon="alert" color={c.warning}>{plan.review.mine}</Meta> : null}
-      {plan.review?.others ? <Meta icon="alert" color={c.warning}>{plan.review.others}</Meta> : null}
+      {live && plan.review ? (
+        <View style={{ gap: space.xs }}>
+          {plan.review.mine ? <Meta icon="alert" color={c.warning}>{plan.review.mine}</Meta> : null}
+          {plan.review.others ? <Meta icon="alert" color={c.warning}>{plan.review.others}</Meta> : null}
+          <Muted>{tp.reviewHint}</Muted>
+          <Button size="small" variant="secondary" icon="search" label={tp.findAnother} onPress={() => router.push(`/groupe/${plan.groupId}`)} />
+        </View>
+      ) : null}
+      {live && plan.leaveBy ? <LeaveBy leaveBy={plan.leaveBy} /> : null}
       {goingNames.length > 0 ? (
         <Row nowrap gap={space.sm}>
           <AvatarStack names={goingNames} size={24} />

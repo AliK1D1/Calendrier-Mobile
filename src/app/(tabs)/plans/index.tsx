@@ -6,9 +6,11 @@ import { PlanCard } from "@/components/plan-card";
 import { Button, EmptyState, ErrorText, Heading, Loading, Muted, Screen, Section } from "@/components/ui";
 import { Tip } from "@/components/tip";
 import { loadPlans } from "@/lib/plans/queries";
+import { withLeaveBy } from "@/lib/plans/leaveBy";
 import { groupPlans, type PlanView } from "@/lib/plans/view";
 import { locale, t } from "@/services/i18n";
 import { programmerRappels } from "@/services/notifications";
+import { fetchLeaveBy, withReviews } from "@/services/plans-extra";
 import { useAuthed } from "@/services/session";
 import { useLoad } from "@/services/use-load";
 
@@ -21,12 +23,24 @@ const MAX_PAST = 20;
 export default function Plans() {
   const { supabase, userId } = useAuthed();
   const [showPast, setShowPast] = useState(false);
-  const { data, error, refreshing, refresh, reload } = useLoad(async () => {
+  const plans = useLoad(async () => {
     const r = await loadPlans(supabase, userId, new Date(), { locale });
     if (!r.ok) throw new Error(r.error);
     void programmerRappels(r.views);
-    return groupPlans(r.views);
+    return withReviews(supabase, userId, r.views);
   }, userId, "plans");
+  // Heure de départ : calculée par le site (trajets réels), arrive après les plans.
+  const depart = useLoad(() => fetchLeaveBy(supabase), userId, "depart");
+  const { error, refreshing } = plans;
+  const data = plans.data ? groupPlans(depart.data ? withLeaveBy(plans.data, depart.data) : plans.data) : undefined;
+  const reload = async () => {
+    await plans.reload();
+    void depart.reload();
+  };
+  const refresh = () => {
+    plans.refresh();
+    void depart.reload();
+  };
 
   const section = (title: string, hint: string | null, list: PlanView[], count = false) =>
     list.length === 0 ? null : (

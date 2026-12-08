@@ -8,7 +8,10 @@ import { Body, Button, Card, EmptyState, ErrorText, Heading, Loading, Muted, Row
 import { FreeNow } from "@/components/free-now";
 import { Tip } from "@/components/tip";
 import { dayLabelFr } from "@/features/agenda";
+import { withLeaveBy } from "@/lib/plans/leaveBy";
 import { loadPlans } from "@/lib/plans/queries";
+import type { PlanView } from "@/lib/plans/view";
+import { fetchLeaveBy, withReviews } from "@/services/plans-extra";
 import { TIME_ZONE } from "@/lib/scheduling/time";
 import { homePlans } from "@/lib/ux/homePlans";
 import { locale, t } from "@/services/i18n";
@@ -47,8 +50,12 @@ export default function Accueil() {
     ]);
     if (!plans.ok) throw new Error(plans.error);
     void programmerRappels(plans.views);
-    return { profile, onboarded: profile.onboarded, plans: homePlans(plans.views) };
+    const views = await withReviews(supabase, userId, plans.views);
+    return { profile, onboarded: profile.onboarded, plans: homePlans(views) };
   }, userId, "accueil");
+  // Heure de départ de mes prochains plans (calculée par le site), après le reste.
+  const depart = useLoad(() => fetchLeaveBy(supabase), userId, "depart");
+  const leaveBy = (list: PlanView[]) => (depart.data ? withLeaveBy(list, depart.data) : list);
   // Retour sur l'accueil (bienvenue, un groupe, un autre onglet) : on relit les plans et l'état
   // du profil, sauf à la première ouverture et si on vient de les lire.
   useReloadOnFocus(reload, age, 5_000);
@@ -61,7 +68,10 @@ export default function Accueil() {
       title={t.home.hello(data?.profile.displayName || undefined)}
       subtitle={today.charAt(0).toUpperCase() + today.slice(1)}
       refreshing={refreshing}
-      onRefresh={refresh}
+      onRefresh={() => {
+        refresh();
+        void depart.reload();
+      }}
     >
       <ErrorText>{error}</ErrorText>
       {!data && !error ? <Loading /> : null}
@@ -91,7 +101,7 @@ export default function Accueil() {
             <Muted>{t.home.plans.awaitingHint}</Muted>
           </View>
           <Tip id="swipePlan" />
-          {data.plans.awaiting.map((p, i) => <PlanCard key={p.id} index={i} plan={p} onChanged={() => void reload()} />)}
+          {leaveBy(data.plans.awaiting).map((p, i) => <PlanCard key={p.id} index={i} plan={p} onChanged={() => void reload()} />)}
         </Section>
       ) : null}
 
@@ -100,7 +110,7 @@ export default function Accueil() {
           <Heading action={{ label: data.plans.moreUpcoming > 0 ? `Tout voir (${data.plans.upcoming.length + data.plans.moreUpcoming})` : "Tout voir", onPress: () => router.push("/plans") }}>
             {t.home.plans.upcoming}
           </Heading>
-          {data.plans.upcoming.map((p, i) => <PlanCard key={p.id} index={i + data.plans.awaiting.length} plan={p} onChanged={() => void reload()} />)}
+          {leaveBy(data.plans.upcoming).map((p, i) => <PlanCard key={p.id} index={i + data.plans.awaiting.length} plan={p} onChanged={() => void reload()} />)}
         </Section>
       ) : null}
 
