@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { dbErrorMessage } from "@/lib/actions";
+import { fromStudyPreferences } from "@/lib/db/convert";
 import { validateUuid } from "@/lib/groups/validation";
 import {
   validateDisplayName,
@@ -16,6 +17,7 @@ import {
 } from "@/lib/places/validation";
 import { validateOutingLimits } from "@/lib/scheduling/outingLimits";
 import { quietHoursToDb, validateQuietHours } from "@/lib/scheduling/quietHours";
+import { validateStudyPreferencesForm } from "@/lib/study/validation";
 
 export type Result = { ok: true } | { ok: false; error: string };
 
@@ -156,4 +158,19 @@ export async function saveOutingLimits(
     { max_outings_per_day: limits.value.perDay, max_outings_per_week: limits.value.perWeek },
     "Limite de sorties",
   );
+}
+
+/**
+ * Préférences d'étude (/profil sur le site) : mise à jour, sinon création (pas d'upsert :
+ * owner_id n'est pas modifiable, droits par colonne).
+ */
+export async function saveStudyPreferences(supabase: SupabaseClient, userId: string, input: unknown): Promise<Result> {
+  const prefs = validateStudyPreferencesForm(input);
+  if (!prefs.ok) return prefs;
+  const values = fromStudyPreferences(prefs.value);
+  const { data, error } = await supabase.from("study_preferences").update(values).eq("owner_id", userId).select("owner_id");
+  if (error) return { ok: false, error: dbErrorMessage("Préférences d'étude", error) };
+  if (data?.length) return { ok: true };
+  const { error: e2 } = await supabase.from("study_preferences").insert({ owner_id: userId, ...values });
+  return e2 ? { ok: false, error: dbErrorMessage("Préférences d'étude", e2) } : { ok: true };
 }
