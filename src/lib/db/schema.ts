@@ -43,6 +43,9 @@ export const travelModeEnum = pgEnum("travel_mode", ["walk", "bike", "transit", 
  * `outlook` : temps occupé lu dans le calendrier Outlook de la personne (connecteur Outlook) ;
  * bloc ponctuel sans titre ni lieu, remplacé à chaque synchronisation
  * (`replace_outlook_blocks`, migration 0014).
+ * `google` : temps occupé lu dans Google Agenda (connecteur Google, migration 0024) ; comme
+ * `outlook` : bloc ponctuel sans titre ni lieu, remplacé à chaque synchronisation
+ * (`replace_google_blocks`).
  * `subscription` : événement d'un calendrier en ligne abonné (story 3) qui compte comme
  * occupé ; copie de `subscription_events`, écrite seulement par la BD
  * (`replace_subscription_events`, `set_subscription_busy`, migration 0017).
@@ -55,6 +58,7 @@ export const blockSourceEnum = pgEnum("block_source", [
   "meetup",
   "outlook",
   "subscription",
+  "google",
 ]);
 
 /** Rôle dans un groupe. */
@@ -247,11 +251,14 @@ export const busyBlocks = pgTable(
     ),
     check("busy_blocks_study_one_off", sql`${t.source}::text <> 'study' or ${t.weekday} is null`),
     check("busy_blocks_movable_study", sql`not ${t.movable} or ${t.source}::text = 'study'`),
-    // Connecteur Outlook : un bloc Outlook est ponctuel et sans lieu (la maison).
+    // Connecteur Outlook : un bloc Outlook est ponctuel. Son lieu vient du lieu choisi pour son
+    // titre (connector_places, migration 0027) ; sans lieu : la maison.
     check(
       "busy_blocks_outlook_one_off",
-      sql`${t.source}::text <> 'outlook' or (${t.weekday} is null and ${t.place_id} is null)`,
+      sql`${t.source}::text <> 'outlook' or ${t.weekday} is null`,
     ),
+    // Connecteur Google : comme Outlook, ponctuel, lieu choisi par titre.
+    check("busy_blocks_google_one_off", sql`${t.source}::text <> 'google' or ${t.weekday} is null`),
     // Story 3 : un bloc d'abonnement vient d'un calendrier abonné, sans lieu (la maison).
     check(
       "busy_blocks_subscription_link",
@@ -612,6 +619,72 @@ export const outlookConnections = pgTable(
 );
 
 /**
+ * Connexion Google Agenda d'une personne (connecteur Google, migration 0024). Même principe
+ * que `outlook_connections` : jeton de rafraîchissement chiffré par le serveur de l'app (clé
+ * `GOOGLE_TOKEN_KEY`), visible seulement par la personne (RLS). `calendar_ids` : calendriers
+ * lus (`null` : ses propres calendriers, choisis automatiquement à chaque synchro).
+ */
+export const googleConnections = pgTable(
+  "google_connections",
+  {
+    owner_id: uuid("owner_id")
+      .primaryKey()
+      .default(sql`auth.uid()`)
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    account_email: text("account_email").notNull().default(""),
+    refresh_token_enc: text("refresh_token_enc").notNull(),
+    calendar_ids: text("calendar_ids").array(),
+    last_attempt_at: timestamp("last_attempt_at", { withTimezone: true, mode: "string" }),
+    last_synced_at: timestamp("last_synced_at", { withTimezone: true, mode: "string" }),
+    last_sync_error: text("last_sync_error").notNull().default(""),
+    sync_started_at: timestamp("sync_started_at", { withTimezone: true, mode: "string" }),
+    created_at: createdAt(),
+  },
+  (t) => [
+    check("google_connections_email_length", sql`length(${t.account_email}) <= 320`),
+    check(
+      "google_connections_token_length",
+      sql`length(${t.refresh_token_enc}) between 1 and 16000`,
+    ),
+    check(
+      "google_connections_calendar_ids_count",
+      sql`${t.calendar_ids} is null or (cardinality(${t.calendar_ids}) between 1 and 20 and length(array_to_string(${t.calendar_ids}, ',')) <= 20000)`,
+    ),
+    check("google_connections_error_length", sql`length(${t.last_sync_error}) <= 300`),
+  ],
+);
+
+/**
+ * Lieu choisi pour les événements d'un agenda connecté (Google Agenda ou Outlook) qui portent
+ * ce titre (migration 0027). Google et Outlook ne donnent pas de lieu utilisable : l'app demande
+ * à la personne où a lieu « Chimie », puis chaque synchro met ce lieu sur les blocs de ce titre.
+ * Visible **seulement** par son propriétaire ; écrit seulement par la fonction
+ * `set_connector_place` (qui met aussi à jour les blocs). Le lieu est un des siens ; s'il est
+ * supprimé, le choix disparaît et l'app redemande.
+ */
+export const connectorPlaces = pgTable(
+  "connector_places",
+  {
+    owner_id: uuid("owner_id")
+      .notNull()
+      .default(sql`auth.uid()`)
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    source: text("source", { enum: ["google", "outlook"] }).notNull(),
+    title: text("title").notNull(),
+    place_id: uuid("place_id")
+      .notNull()
+      .references(() => places.id, { onDelete: "cascade" }),
+    created_at: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.owner_id, t.source, t.title] }),
+    index("connector_places_place_idx").on(t.place_id),
+    check("connector_places_source", sql`${t.source} in ('google', 'outlook')`),
+    check("connector_places_title_length", sql`length(${t.title}) between 1 and 100`),
+  ],
+);
+
+/**
  * Calendrier en ligne abonné (story 3) : lien iCalendar (`kind = 'ics'`, `url` en http(s) ;
  * « webcal:// » est changé en « https:// » par l'app) ou calendrier du compte Outlook connecté
  * (`kind = 'outlook'`, `outlook_calendar_id`). Au plus 10 par personne. Visible et
@@ -738,6 +811,40 @@ export const pushTokens = pgTable(
   ],
 );
 
+/**
+ * Administrateurs de Freecrew (panel /admin, migration 0028). Personne ne lit ni n'écrit cette
+ * table depuis l'app : RLS activé, aucun droit. On ajoute un admin dans le SQL Editor de
+ * Supabase. `is_app_admin()` et `admin_dashboard()` la lisent (SECURITY DEFINER).
+ */
+export const appAdmins = pgTable("app_admins", {
+  user_id: uuid("user_id")
+    .primaryKey()
+    .references(() => authUsers.id, { onDelete: "cascade" }),
+  created_at: createdAt(),
+});
+
+/**
+ * D'où vient chaque compte (panel admin, migration 0028) : `?src=instagram` dans le lien qui a
+ * mené à l'inscription (voir `lib/admin/source.ts`), copié des métadonnées du compte par
+ * `handle_new_user`. Table à part, et non une colonne de `profiles`, pour que les membres des
+ * groupes ne la voient pas : RLS activé, aucun droit, lue seulement par `admin_dashboard()`.
+ * Pas de ligne = source inconnue (lien direct, app mobile, ou compte créé avant la 0028).
+ */
+export const signupSources = pgTable(
+  "signup_sources",
+  {
+    user_id: uuid("user_id")
+      .primaryKey()
+      .references(() => authUsers.id, { onDelete: "cascade" }),
+    source: text("source").notNull(),
+    created_at: createdAt(),
+  },
+  (t) => [
+    // Même règle que SIGNUP_SOURCE_PATTERN (lib/admin/source.ts).
+    check("signup_sources_format", sql`${t.source} ~ '^[a-z0-9][a-z0-9_-]{0,29}$'`),
+  ],
+);
+
 export type ProfileRow = typeof profiles.$inferSelect;
 export type PlaceRow = typeof places.$inferSelect;
 export type BusyBlockRow = typeof busyBlocks.$inferSelect;
@@ -750,6 +857,7 @@ export type DeadlineRow = typeof deadlines.$inferSelect;
 export type StudyPreferencesRow = typeof studyPreferences.$inferSelect;
 export type AvailabilitySlotRow = typeof availabilitySlots.$inferSelect;
 export type OutlookConnectionRow = typeof outlookConnections.$inferSelect;
+export type GoogleConnectionRow = typeof googleConnections.$inferSelect;
 export type CalendarSubscriptionRow = typeof calendarSubscriptions.$inferSelect;
 export type SubscriptionEventRow = typeof subscriptionEvents.$inferSelect;
 export type PushTokenRow = typeof pushTokens.$inferSelect;

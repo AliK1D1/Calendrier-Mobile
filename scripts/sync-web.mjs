@@ -33,6 +33,11 @@ const SHARED = [
   "i18n/format.ts",
   "i18n/lookup.ts",
   "i18n/messages",
+  "i18n/serverText.ts",
+  "i18n/serverText.en.ts",
+  "import/ics.ts",
+  "import/icsImport.ts",
+  "import/limits.ts",
   "auth/signup.ts",
   "auth/paths.ts",
   "groups/queries.ts",
@@ -63,7 +68,12 @@ const SHARED = [
 ];
 
 /** Fichiers du site à ne pas copier (ils lisent des fichiers propres au site). */
-const EXCLUDE = new Set(["ux/__tests__/apparence-css.test.ts"]);
+const EXCLUDE = new Set([
+  "ux/__tests__/apparence-css.test.ts",
+  // Scénarios du site : ils lisent les jeux de données de src/lib/testdata (site seulement).
+  "scheduling/__tests__/scenarios.test.ts",
+  "scheduling/__tests__/scenarios-groupe.test.ts",
+]);
 
 /** Fichiers écrits pour le mobile, jamais écrasés ni supprimés par la synchro. */
 const MOBILE_ONLY = new Set(["actions.ts", "README.md"]);

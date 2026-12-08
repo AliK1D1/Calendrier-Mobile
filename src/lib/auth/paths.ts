@@ -2,10 +2,15 @@
  * Règles de navigation liées à la connexion (fonctions pures, testées).
  */
 
-/** Pages accessibles sans être connecté : l'accueil, /connexion, /inscription et /auth/*. */
+/**
+ * Pages accessibles sans être connecté : l'accueil, /a-propos, /aide, /connexion, /inscription
+ * et /auth/*.
+ */
 export function isPublicPath(pathname: string): boolean {
   return (
     pathname === "/" ||
+    pathname === "/a-propos" ||
+    pathname === "/aide" ||
     pathname === "/connexion" ||
     pathname.startsWith("/connexion/") ||
     pathname === "/inscription" ||
