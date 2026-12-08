@@ -42,6 +42,7 @@ const SHARED = [
   "auth/paths.ts",
   "groups/queries.ts",
   "groups/validation.ts",
+  "groups/report.ts",
   "places/validation.ts",
   "plans/view.ts",
   "plans/validation.ts",

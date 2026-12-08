@@ -6,6 +6,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { type ActionResult, dbErrorMessage } from "@/lib/actions";
+import { reportRpcArgs, validateReport } from "@/lib/groups/report";
 import { normalizeInviteCode, validateGroupName, validateUuid } from "@/lib/groups/validation";
 
 export type IdResult = { ok: true; id: string } | { ok: false; error: string };
@@ -63,4 +64,65 @@ export async function cancelPlan(supabase: SupabaseClient, planId: string): Prom
   if (!pid.ok) return pid;
   const { error } = await supabase.rpc("cancel_meetup", { p_plan: pid.value });
   return error ? { ok: false, error: planError("Annuler le plan", error) } : { ok: true };
+}
+
+/** Je quitte le groupe (s'il ne reste personne, il est supprimé). Même requête que le site. */
+export async function leaveGroup(supabase: SupabaseClient, userId: string, groupId: string): Promise<ActionResult> {
+  const gid = validateUuid(groupId);
+  if (!gid.ok) return gid;
+  const { data, error } = await supabase
+    .from("group_members")
+    .delete()
+    .eq("group_id", gid.value)
+    .eq("user_id", userId)
+    .select("user_id");
+  if (error) return { ok: false, error: dbErrorMessage("Quitter le groupe", error) };
+  if (!data?.length) return { ok: false, error: "Tu ne fais pas partie de ce groupe." };
+  return { ok: true };
+}
+
+/** Admin : retire un autre membre (la RLS refuse si je ne suis pas admin). */
+export async function removeMember(
+  supabase: SupabaseClient,
+  myId: string,
+  groupId: string,
+  memberId: string,
+): Promise<ActionResult> {
+  const gid = validateUuid(groupId);
+  if (!gid.ok) return gid;
+  const uid = validateUuid(memberId, "Membre introuvable.");
+  if (!uid.ok) return uid;
+  if (uid.value === myId) return { ok: false, error: "Pour partir, utilise « Quitter le groupe »." };
+  const { data, error } = await supabase
+    .from("group_members")
+    .delete()
+    .eq("group_id", gid.value)
+    .eq("user_id", uid.value)
+    .select("user_id");
+  if (error) return { ok: false, error: dbErrorMessage("Retirer le membre", error) };
+  if (!data?.length) return { ok: false, error: "Seul un admin du groupe peut retirer un membre." };
+  return { ok: true };
+}
+
+export type CodeResult = { ok: true; code: string } | { ok: false; error: string };
+
+/** Admin : remplace le code d'invitation (l'ancien lien cesse de marcher). */
+export async function regenerateInviteCode(supabase: SupabaseClient, groupId: string): Promise<CodeResult> {
+  const gid = validateUuid(groupId);
+  if (!gid.ok) return gid;
+  const { data, error } = await supabase.rpc("regenerate_invite_code", { gid: gid.value });
+  if (error) return { ok: false, error: dbErrorMessage("Nouveau lien d'invitation", error) };
+  if (typeof data !== "string") return { ok: false, error: "Groupe introuvable." };
+  return { ok: true, code: data };
+}
+
+/** Signale un membre à l'équipe Freecrew (fonction SQL `report_user`, migration 0029). */
+export async function reportMember(supabase: SupabaseClient, myId: string, input: unknown): Promise<ActionResult> {
+  const report = validateReport(input, myId);
+  if (!report.ok) return report;
+  const { error } = await supabase.rpc("report_user", reportRpcArgs(report.value));
+  if (!error) return { ok: true };
+  // Messages de la fonction SQL (raison, doublon, limite) : affichés tels quels.
+  if (["22023", "54000", "P0002"].includes(error.code ?? "")) return { ok: false, error: error.message };
+  return { ok: false, error: dbErrorMessage("Signaler", error) };
 }
