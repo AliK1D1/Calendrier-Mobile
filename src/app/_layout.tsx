@@ -50,6 +50,7 @@ function RootStack() {
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="connexion" options={{ headerShown: false }} />
           <Stack.Screen name="inscription" options={{ title: "Créer un compte" }} />
+          <Stack.Screen name="mot-de-passe-oublie" options={{ title: "Mot de passe oublié" }} />
         </Stack.Protected>
       </Stack>
       </DuckRainProvider>

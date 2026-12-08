@@ -23,3 +23,15 @@ describe("connexion mobile", () => {
     expect(loginErrorCode({})).toBe("echec");
   });
 });
+
+describe("mot de passe oublié", () => {
+  it("lien vers /connexion/nouveau du site et erreurs connues", async () => {
+    const { resetErrorCode, resetPasswordRedirect } = await import("../auth");
+    expect(resetPasswordRedirect("https://calendrier-opal.vercel.app/")).toBe(
+      "https://calendrier-opal.vercel.app/connexion/nouveau",
+    );
+    expect(resetErrorCode(null)).toBeNull();
+    expect(resetErrorCode({ status: 429 })).toBe("limite");
+    expect(resetErrorCode({ status: 500 })).toBe("echec");
+  });
+});
