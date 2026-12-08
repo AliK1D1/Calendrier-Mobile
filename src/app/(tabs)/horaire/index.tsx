@@ -144,7 +144,12 @@ export default function Horaire() {
   function onItem(item: AgendaItem, day: string) {
     const b = item.block;
     if (!isEditableSource(b.source)) {
-      Alert.alert(item.title, b.source === "meetup" ? "Un plan de groupe se gère dans l'onglet Plans." : "Ce bloc se gère sur le site.");
+      if (b.source === "meetup") Alert.alert(item.title, "Un plan de groupe se gère dans l'onglet Plans.");
+      else
+        Alert.alert(item.title, "Ce bloc vient d'un agenda connecté ou importé : il se gère dans Mes agendas.", [
+          { text: t.common.cancel, style: "cancel" },
+          { text: "Mes agendas", onPress: () => router.push("/calendriers") },
+        ]);
       return;
     }
     const actions: { text: string; destructive?: boolean; run: () => void }[] = [
@@ -325,7 +330,13 @@ export default function Horaire() {
           </Swap>
         ) : null}
 
-        <ListGroup footer="Importer un .ics, les calendriers abonnés et les disponibilités ponctuelles se gèrent sur le site.">
+        <ListGroup footer="Les disponibilités ponctuelles se gèrent sur le site pour l'instant.">
+          <ListRow
+            icon="importFile"
+            title="Mes agendas"
+            subtitle="Google Agenda, Outlook, calendriers en ligne, fichier .ics"
+            onPress={() => router.push("/calendriers")}
+          />
           <ListRow icon="study" iconColor={c.success} title="Étude" subtitle="Planifier mes séances avant un examen" onPress={() => router.push("/etude")} />
           <ListRow icon="external" title="Ouvrir l'horaire sur le site" onPress={openSite} chevron={false} />
         </ListGroup>

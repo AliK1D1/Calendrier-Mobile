@@ -45,6 +45,7 @@ function RootStack() {
           <Stack.Screen name="lieux" options={{ title: "Mes lieux" }} />
           <Stack.Screen name="bienvenue" options={{ title: "Bienvenue !" }} />
           <Stack.Screen name="etude" options={{ title: "Étude" }} />
+          <Stack.Screen name="calendriers" options={{ title: "Mes agendas" }} />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="connexion" options={{ headerShown: false }} />
