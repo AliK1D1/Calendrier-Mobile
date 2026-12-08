@@ -73,6 +73,9 @@ export default function Connexion() {
           />
           <ErrorText>{error}</ErrorText>
           <Button label={t.auth.signIn} onPress={() => void submit()} busy={busy} disabled={!supabase} />
+          <Link href="/mot-de-passe-oublie" style={{ color: c.primary, fontSize: 15, alignSelf: "center" }}>
+            {t.auth.forgotLink}
+          </Link>
         </Card>
         <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap", alignItems: "center", justifyContent: "center" }}>
           <Muted>{t.auth.noAccount}</Muted>

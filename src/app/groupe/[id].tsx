@@ -1,6 +1,6 @@
-import { Stack, useLocalSearchParams } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Platform, Share } from "react-native";
+import { Alert, Platform, Share } from "react-native";
 
 import { Avatar, AvatarStack } from "@/components/avatar";
 import { icons } from "@/components/icons";
@@ -12,6 +12,7 @@ import { Reveal } from "@/components/motion";
 import { PlaceMap } from "@/components/place-map";
 import { useToast } from "@/components/toast";
 import { ProposeSheet } from "@/components/propose-sheet";
+import { ReportSheet } from "@/components/report-sheet";
 
 import { PlanCard } from "@/components/plan-card";
 import { Badge, Body, Button, Card, EmptyState, ErrorText, Field, Fill, Footnote, Heading, Loading, Muted, Notice, Row, Screen, Section } from "@/components/ui";
@@ -24,7 +25,9 @@ import { locale, t } from "@/services/i18n";
 import { useAuthed } from "@/services/session";
 import { SITE_URL } from "@/services/site";
 import { useLoad } from "@/services/use-load";
+import { leaveGroup, regenerateInviteCode, removeMember } from "@/features/actions";
 import { draftFromFreeNow, draftFromProposal, type ProposeDraft } from "@/features/propose";
+import type { GroupMember } from "@/lib/groups/queries";
 import { reverseName } from "@/features/geocode";
 import { addGroupFavorite } from "@/features/settings";
 import type { FreeNowMatchView } from "@/lib/meetups/freeNow";
@@ -46,7 +49,11 @@ export default function Groupe() {
   }, `${userId}:${id}`, "groupe");
 
   const group = data?.group;
-  const link = group ? inviteUrl(SITE_URL, group.inviteCode) : null;
+  // Code remplacé (« Nouveau lien ») : affiché tout de suite, avant le rechargement.
+  const [newCode, setNewCode] = useState<string | null>(null);
+  const link = group ? inviteUrl(SITE_URL, newCode ?? group.inviteCode) : null;
+  const [reporting, setReporting] = useState<GroupMember | null>(null);
+  const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<ProposeDraft | null>(null);
   const [extraPlace, setExtraPlace] = useState<{ id: string; name: string } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
@@ -130,6 +137,81 @@ export default function Groupe() {
 
   const alone = group ? group.members.length <= 1 : false;
   const memberNames = group ? group.members.map((m) => m.displayName) : [];
+  const isAdmin = group ? group.members.some((m) => m.userId === userId && m.role === "admin") : false;
+
+  /** Lance une action de groupe ; message d'erreur ou de succès en bas de l'écran. */
+  async function act(run: () => Promise<{ ok: true } | { ok: false; error: string }>, ok: string, after?: () => void) {
+    setBusy(true);
+    const r = await run();
+    setBusy(false);
+    if (!r.ok) return Alert.alert(r.error);
+    toast.show(ok);
+    if (after) after();
+    else void reload();
+  }
+
+  function confirmLeave() {
+    if (!group) return;
+    const admins = group.members.filter((m) => m.role === "admin");
+    const others = group.members.filter((m) => m.userId !== userId);
+    const warning =
+      others.length === 0 ? tg.leaveAlone : isAdmin && admins.length === 1 ? tg.leaveNewAdmin(others[0].displayName) : "";
+    Alert.alert(tg.confirmLeave(group.name, warning), undefined, [
+      { text: t.common.cancel, style: "cancel" },
+      {
+        text: tg.leave,
+        style: "destructive",
+        onPress: () => void act(() => leaveGroup(supabase, userId, group.id), tg.left, () => router.back()),
+      },
+    ]);
+  }
+
+  function memberMenu(m: GroupMember) {
+    if (!group || m.userId === userId) return;
+    const buttons: { text: string; style?: "cancel" | "destructive"; onPress?: () => void }[] = [
+      { text: tg.report, onPress: () => setReporting(m) },
+    ];
+    if (isAdmin) {
+      buttons.push({
+        text: tg.remove,
+        style: "destructive",
+        onPress: () =>
+          Alert.alert(tg.confirmRemove(m.displayName), undefined, [
+            { text: t.common.cancel, style: "cancel" },
+            {
+              text: tg.remove,
+              style: "destructive",
+              onPress: () =>
+                void act(() => removeMember(supabase, userId, group.id, m.userId), tg.removed(m.displayName), () => {
+                  setNewCode(null);
+                  void reload();
+                }),
+            },
+          ]),
+      });
+    }
+    buttons.push({ text: t.common.cancel, style: "cancel" });
+    Alert.alert(m.displayName, undefined, buttons);
+  }
+
+  function confirmNewLink() {
+    if (!group) return;
+    Alert.alert(tg.confirmNewLink, undefined, [
+      { text: t.common.cancel, style: "cancel" },
+      {
+        text: tg.newLink,
+        onPress: () =>
+          void (async () => {
+            setBusy(true);
+            const r = await regenerateInviteCode(supabase, group.id);
+            setBusy(false);
+            if (!r.ok) return Alert.alert(r.error);
+            setNewCode(r.code);
+            toast.show(tg.newLinkDone);
+          })(),
+      },
+    ]);
+  }
 
   return (
     <>
@@ -239,16 +321,34 @@ export default function Groupe() {
                   leading={<Avatar name={m.displayName} size={36} />}
                   title={m.userId === userId ? `${m.displayName}${tg.you}` : m.displayName}
                   trailing={m.role === "admin" ? <Badge>{tg.admin}</Badge> : undefined}
+                  onPress={m.userId === userId || busy ? undefined : () => memberMenu(m)}
+                  accessibilityHint={m.userId === userId ? undefined : isAdmin ? `${tg.report}, ${tg.remove}` : tg.report}
                 />
               ))}
             </ListGroup>
 
             <ListGroup header={tg.inviteLink} footer={tg.inviteBody}>
               <ListRow icon="link" title={tg.share} subtitle={link} onPress={share} />
+              {isAdmin ? <ListRow icon="refresh" title={tg.newLink} onPress={busy ? undefined : confirmNewLink} /> : null}
+            </ListGroup>
+
+            <ListGroup>
+              <ListRow icon="signOut" title={tg.leave} destructive onPress={busy ? undefined : confirmLeave} />
             </ListGroup>
           </>
         ) : null}
       </Screen>
+      {reporting && group ? (
+        <ReportSheet
+          groupId={group.id}
+          member={reporting}
+          onClose={() => setReporting(null)}
+          onSent={(text) => {
+            setReporting(null);
+            setFlash(text);
+          }}
+        />
+      ) : null}
       {draft && group ? (
         <ProposeSheet
           draft={draft}

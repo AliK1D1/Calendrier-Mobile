@@ -8,6 +8,10 @@ import { groups } from "./groups";
 import { places } from "./places";
 import { onboarding } from "./onboarding";
 import { home } from "./home";
+import { profile } from "./profile";
+import { about } from "./about";
+import { help } from "./help";
+import { admin } from "./admin";
 
 /** Textes en français (Québec), la langue par défaut. Chaque domaine a son fichier. */
 export const fr = {
@@ -21,6 +25,10 @@ export const fr = {
   places,
   onboarding,
   home,
+  profile,
+  about,
+  help,
+  admin,
 };
 
 export type Messages = typeof fr;

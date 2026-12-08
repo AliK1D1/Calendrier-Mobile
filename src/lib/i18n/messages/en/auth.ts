@@ -12,6 +12,7 @@ export const auth: typeof fr = {
   createAccount: "Create an account",
   privacyLink: "Privacy policy",
   created: "Account created! You can sign in now.",
+  accountDeleted: "Your account and all your data have been deleted.",
   createdConfirm:
     "Account created, but Supabase still asks for an email confirmation: the app's administrator must turn off “Confirm email” (see the README).",
   errors: {
@@ -23,6 +24,34 @@ export const auth: typeof fr = {
     essais: "Too many password attempts. Wait 15 minutes before trying again.",
     confirmer: "This account isn't confirmed yet. Ask the app's administrator to confirm it.",
     echec: "Sign-in didn't go through. Please try again.",
+  },
+  forgotLink: "Forgot your password?",
+  reset: {
+    metaTitle: "Forgot password · Freecrew",
+    title: "Forgot password",
+    description: "Enter your account's email. We'll send you a link to choose a new password.",
+    send: "Send the link",
+    sent: "If an account exists with this email, a link was just sent. Check your spam folder too. The link works for one hour.",
+    back: "Back to sign in",
+    newMetaTitle: "New password · Freecrew",
+    newTitle: "New password",
+    newDescription: "Choose your new password.",
+    newPassword: "New password",
+    save: "Save password",
+    done: "Done: your password was changed. Use it next time you sign in, on the website and in the app.",
+    goHome: "Go to home",
+    expired:
+      "This link expired or was already used. Ask for a new link, then open it on the same device.",
+    askAgain: "Ask for a new link",
+    errors: {
+      courriel: "Invalid email address.",
+      limite: "Too many requests in a short time. Try again in an hour.",
+      motdepasse:
+        "Password too weak: at least 8 characters, with an uppercase letter, a lowercase letter and a digit.",
+      confirmation: "The two passwords don't match.",
+      pareil: "Choose a password different from the old one.",
+      echec: "That didn't work. Try again.",
+    } as Record<string, string>,
   },
   signup: {
     metaTitle: "Create an account · Freecrew",

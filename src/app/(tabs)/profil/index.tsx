@@ -276,7 +276,7 @@ function ProfileForms({
         <AppearanceCard />
       </Section>
 
-      <ListGroup footer="Langue, Outlook, calendriers abonnés et préférences d'étude se règlent sur le site. Ils s'appliquent aussi à l'app.">
+      <ListGroup footer="Langue et préférences d'étude se règlent sur le site pour l'instant. Elles s'appliquent aussi à l'app.">
         <ListRow icon="external" title="Ouvrir mon profil sur le site" chevron={false} onPress={() => void WebBrowser.openBrowserAsync(`${SITE_URL}/profil`)} />
       </ListGroup>
 
