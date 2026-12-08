@@ -20,13 +20,14 @@ import { shiftClock } from "@/features/blocks";
 import { countTap, NO_TAPS, quackMessage, tapHint, type TapState } from "@/features/canard";
 import { isMagicWord } from "@/features/fileAttente";
 import { savePrivacy, saveOutingLimits, saveProfile, saveQuietHours } from "@/features/settings";
+import { LOCALE_NAMES, LOCALES } from "@/lib/i18n/config";
 import { TRAVEL_MODE_LABELS, TRAVEL_MODES } from "@/lib/places/validation";
 import { outingLimitsFromDb } from "@/lib/scheduling/outingLimits";
 import { quietHoursFromDb } from "@/lib/scheduling/quietHours";
 import { formatClock, formatClockFr, parseClock } from "@/lib/scheduling/weeklyBlocks";
 import { getMyOutingLimits, getMyPrivacy, getMyProfile, getMyQuietHours } from "@/lib/profile";
 import { hapticQuack, hapticSelect } from "@/services/haptics";
-import { t } from "@/services/i18n";
+import { choisirLangue, locale, t } from "@/services/i18n";
 import { useAuthed, useSession } from "@/services/session";
 import { oublierCeTelephone } from "@/services/notifications";
 import { PRIVACY_URL, SITE_URL } from "@/services/site";
@@ -216,6 +217,7 @@ function ProfileForms({
       <ListGroup>
         <ListRow icon="pin" title="Mes lieux" subtitle="Maison, cégep, travail…" onPress={() => router.push("/lieux")} />
         <ListRow icon="study" iconColor={c.success} title="Étude" subtitle="Examens, travaux et séances" onPress={() => router.push("/etude")} />
+        <ListRow icon="clock" title={t.profile.study.title} subtitle="Durée des séances, pauses, heures d'étude" onPress={() => router.push("/preferences-etude")} />
       </ListGroup>
 
       <Section>
@@ -265,6 +267,7 @@ function ProfileForms({
             trailing={<Toggle value={hide} onValueChange={changeHide} accessibilityLabel="Masquer le titre de mes cours" />}
           />
           <ListRow icon="info" title={t.auth.privacyLink} onPress={() => void WebBrowser.openBrowserAsync(PRIVACY_URL)} />
+          <ListRow icon="info" title={t.common.nav.help} onPress={() => void WebBrowser.openBrowserAsync(`${SITE_URL}/aide`)} />
         </ListGroup>
         <Message msg={pv.msg} />
       </Section>
@@ -276,9 +279,22 @@ function ProfileForms({
         <AppearanceCard />
       </Section>
 
-      <ListGroup footer="Langue et préférences d'étude se règlent sur le site pour l'instant. Elles s'appliquent aussi à l'app.">
-        <ListRow icon="external" title="Ouvrir mon profil sur le site" chevron={false} onPress={() => void WebBrowser.openBrowserAsync(`${SITE_URL}/profil`)} />
-      </ListGroup>
+      <Section>
+        <View style={{ gap: 2 }}>
+          <Heading>{t.common.language.label}</Heading>
+          <Muted>
+            {locale === "en"
+              ? "The app restarts in the new language. A few app-only screens are still in French."
+              : "L'app redémarre dans la nouvelle langue."}
+          </Muted>
+        </View>
+        <Segmented
+          accessibilityLabel={t.common.language.label}
+          options={LOCALES.map((l) => ({ value: l, label: LOCALE_NAMES[l] }))}
+          value={locale}
+          onChange={(l) => void choisirLangue(l)}
+        />
+      </Section>
 
       <ListGroup>
         <ListRow
