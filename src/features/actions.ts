@@ -8,6 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { type ActionResult, dbErrorMessage } from "@/lib/actions";
 import { reportRpcArgs, validateReport } from "@/lib/groups/report";
 import { normalizeInviteCode, validateGroupName, validateUuid } from "@/lib/groups/validation";
+import { isShareToken, shareUrl } from "@/lib/plans/share";
 
 export type IdResult = { ok: true; id: string } | { ok: false; error: string };
 
@@ -64,6 +65,37 @@ export async function cancelPlan(supabase: SupabaseClient, planId: string): Prom
   if (!pid.ok) return pid;
   const { error } = await supabase.rpc("cancel_meetup", { p_plan: pid.value });
   return error ? { ok: false, error: planError("Annuler le plan", error) } : { ok: true };
+}
+
+export type ShareResult = { ok: true; url: string } | { ok: false; error: string };
+
+/**
+ * Segment M27 (site : segment 26) : crée ou redonne le lien public du plan (`share_meetup`),
+ * à coller dans la conversation de groupe. `siteUrl` : adresse du site, sans « / » final.
+ */
+export async function sharePlan(supabase: SupabaseClient, planId: string, siteUrl: string): Promise<ShareResult> {
+  const pid = validateUuid(planId, "Plan introuvable.");
+  if (!pid.ok) return pid;
+  const { data, error } = await supabase.rpc("share_meetup", { p_plan: pid.value });
+  if (error) {
+    if (error.code === "PGRST202" || error.code === "42883") {
+      return {
+        ok: false,
+        error: "La base de données n'est pas à jour : applique supabase/migration-0030.sql (voir README).",
+      };
+    }
+    return { ok: false, error: planError("Partager le plan", error) };
+  }
+  if (!isShareToken(data)) return { ok: false, error: "Le partage n'a pas fonctionné. Réessaie." };
+  return { ok: true, url: shareUrl(siteUrl, data) };
+}
+
+/** Arrête le partage : le lien ne marche plus et les réponses sans compte sont effacées. */
+export async function stopSharingPlan(supabase: SupabaseClient, planId: string): Promise<ActionResult> {
+  const pid = validateUuid(planId, "Plan introuvable.");
+  if (!pid.ok) return pid;
+  const { error } = await supabase.rpc("stop_sharing_meetup", { p_plan: pid.value });
+  return error ? { ok: false, error: planError("Arrêter le partage", error) } : { ok: true };
 }
 
 /** Je quitte le groupe (s'il ne reste personne, il est supprimé). Même requête que le site. */

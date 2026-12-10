@@ -51,6 +51,7 @@ const SHARED = [
   "plans/reviewQueries.ts",
   "plans/replan.ts",
   "plans/leaveBy.ts",
+  "plans/share.ts",
   "travel/googleRoutes.ts",
   "travel/transitRouter.ts",
   "travel/matrix.ts",
