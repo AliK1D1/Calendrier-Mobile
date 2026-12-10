@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { Alert, View } from "react-native";
+import { Alert, Share, View } from "react-native";
 
 import { AvatarStack } from "@/components/avatar";
 import { DateTile } from "@/components/date-tile";
@@ -8,10 +8,13 @@ import { Appear } from "@/components/motion";
 import { type SwipeAction, SwipeRow } from "@/components/swipe";
 import { Badge, Body, Button, Card, Divider, ErrorText, Fill, Meta, Muted, Row, type Tone } from "@/components/ui";
 import { dayOfInstant, namesSummary } from "@/features/display";
-import { cancelPlan, respondToPlan } from "@/features/actions";
+import { cancelPlan, respondToPlan, sharePlan, stopSharingPlan } from "@/features/actions";
+import { planShareMessage } from "@/features/share";
 import type { LeaveByView } from "@/lib/plans/leaveBy";
+import { canSharePlan } from "@/lib/plans/share";
 import { isAwaitingMe, type PlanView } from "@/lib/plans/view";
-import { t } from "@/services/i18n";
+import { locale, t } from "@/services/i18n";
+import { SITE_URL } from "@/services/site";
 import { useAuthed } from "@/services/session";
 import { space } from "@/theme/colors";
 import { shape } from "@/theme/tokens";
@@ -51,7 +54,7 @@ function LeaveBy({ leaveBy: l }: { leaveBy: LeaveByView }) {
 export function PlanCard({ plan, onChanged, index = 0 }: { plan: PlanView; onChanged: () => void; index?: number }) {
   const { supabase } = useAuthed();
   const c = usePalette();
-  const [busy, setBusy] = useState<"yes" | "no" | "cancel" | null>(null);
+  const [busy, setBusy] = useState<"yes" | "no" | "cancel" | "share" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const awaiting = isAwaitingMe(plan);
 
@@ -68,6 +71,41 @@ export function PlanCard({ plan, onChanged, index = 0 }: { plan: PlanView; onCha
   }
 
   const series = plan.repeatLabel !== null;
+  const ts = tp.share;
+  const guests = plan.guests ?? [];
+
+  /** Carte « moment trouvé » : lien public à coller dans la conversation de groupe. */
+  async function share() {
+    setBusy("share");
+    setError(null);
+    const r = await sharePlan(supabase, plan.id, SITE_URL);
+    setBusy(null);
+    if (!r.ok) {
+      setError(r.error);
+      return;
+    }
+    // Le lien est aussi dans le message : certaines apps ignorent « url ».
+    await Share.share({ message: planShareMessage(plan, r.url, locale), title: ts.panelTitle });
+    if (!plan.share) onChanged();
+  }
+
+  function confirmStopSharing() {
+    Alert.alert(ts.stop, ts.confirmStop(plan.title), [
+      { text: t.common.cancel, style: "cancel" },
+      {
+        text: ts.stop,
+        style: "destructive",
+        onPress: () =>
+          void (async () => {
+            setBusy("share");
+            const r = await stopSharingPlan(supabase, plan.id);
+            setBusy(null);
+            if (!r.ok) setError(r.error);
+            else onChanged();
+          })(),
+      },
+    ]);
+  }
 
   function confirmCancel() {
     Alert.alert(
@@ -163,6 +201,7 @@ export function PlanCard({ plan, onChanged, index = 0 }: { plan: PlanView; onCha
         <Muted>{`${tp.proposedBy} ${plan.isMine ? tp.you : plan.creatorName}`}</Muted>
       )}
       {plan.waiting.length > 0 ? <Muted>{`${tp.notYet} ${namesSummary(plan.waiting, 3)}`}</Muted> : null}
+      {guests.length > 0 ? <Muted>{`${ts.guests} ${namesSummary(guests, 4)}`}</Muted> : null}
       <ErrorText>{error}</ErrorText>
       {canAnswer ? (
         <>
@@ -190,6 +229,35 @@ export function PlanCard({ plan, onChanged, index = 0 }: { plan: PlanView; onCha
                 onPress={() => void run("no")}
               />
             </Fill>
+          </Row>
+        </>
+      ) : null}
+      {canSharePlan(plan) ? (
+        <>
+          <Divider />
+          <Row nowrap>
+            <Fill>
+              <Button
+                size="small"
+                icon="share"
+                label={ts.button}
+                variant={plan.share ? "secondary" : "primary"}
+                busy={busy === "share"}
+                disabled={busy !== null}
+                onPress={() => void share()}
+              />
+            </Fill>
+            {plan.share?.canStop ? (
+              <Fill>
+                <Button
+                  size="small"
+                  variant="secondary"
+                  label={ts.stop}
+                  disabled={busy !== null}
+                  onPress={confirmStopSharing}
+                />
+              </Fill>
+            ) : null}
           </Row>
         </>
       ) : null}
