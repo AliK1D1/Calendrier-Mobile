@@ -77,12 +77,13 @@ export function messageSansPush(raison: RaisonSansPush): string {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Écrans qu'une notification peut ouvrir (rien d'autre, quoi que dise la notification). */
-export type RouteNotification = "/plans" | `/groupe/${string}`;
+export type RouteNotification = "/plans" | "/groupes" | `/groupe/${string}`;
 
 /** Écran à ouvrir quand on touche une notification, ou `null`. */
 export function routeDeNotification(data: unknown): RouteNotification | null {
   const url = lire(data, "url");
   if (url === "/plans") return "/plans";
+  if (url === "/groupes") return "/groupes";
   if (typeof url === "string") {
     const m = /^\/groupe\/([^/?#]+)$/.exec(url);
     if (m && UUID.test(m[1])) return `/groupe/${m[1]}`;

@@ -6,8 +6,16 @@ import { Toggle } from "@/components/toggle";
 import { Card, Chip, ErrorText, Label, Muted, Row } from "@/components/ui";
 import { CHOIX_RAPPEL, libelleRappel, type MinutesRappel } from "@/features/notifications";
 import { loadPlans } from "@/lib/plans/queries";
-import { locale } from "@/services/i18n";
-import { choisirPush, choisirRappel, limitePush, programmerRappels, useReglagesNotif } from "@/services/notifications";
+import { locale, t } from "@/services/i18n";
+import {
+  choisirDimanche,
+  choisirPush,
+  choisirRappel,
+  limitePush,
+  programmerRappels,
+  useReglagesNotif,
+} from "@/services/notifications";
+import { programmerDimanche } from "@/services/rappel-dimanche";
 import { useAuthed } from "@/services/session";
 import { space } from "@/theme/colors";
 import { usePalette } from "@/theme/use-palette";
@@ -17,12 +25,14 @@ import { usePalette } from "@/theme/use-palette";
  * - « Notifications des plans » (poussées par la base de données) : quelqu'un me propose un
  *   plan, répond au mien, ou annule un plan où je vais ;
  * - « Rappel avant un plan » : notification programmée sur le téléphone avant chaque plan où
- *   je vais (aucun réseau ni compte Expo nécessaire).
+ *   je vais (aucun réseau ni compte Expo nécessaire) ;
+ * - « Rappel du dimanche » : chaque dimanche à 17 h, les moments libres de mes groupes pour la
+ *   semaine qui vient (notification programmée sur le téléphone, elle aussi).
  */
 export function NotificationsCard() {
   const { supabase, userId } = useAuthed();
   const c = usePalette();
-  const { push, rappel } = useReglagesNotif();
+  const { push, rappel, dimanche } = useReglagesNotif();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const limite = limitePush();
@@ -47,6 +57,16 @@ export function NotificationsCard() {
     if (plans.ok) await programmerRappels(plans.views);
   }
 
+  async function changerDimanche(active: boolean) {
+    setError(null);
+    const r = await choisirDimanche(active);
+    if (!r.ok) {
+      setError(r.error);
+      return;
+    }
+    if (active) await programmerDimanche(supabase, userId, true);
+  }
+
   return (
     <View style={{ gap: space.md }}>
       <ListGroup
@@ -66,6 +86,16 @@ export function NotificationsCard() {
               }}
               accessibilityLabel="Notifications des plans"
             />
+          }
+        />
+      </ListGroup>
+      <ListGroup footer={t.sunday.settingHint}>
+        <ListRow
+          icon="calendar"
+          iconColor={c.accent}
+          title={t.sunday.setting}
+          trailing={
+            <Toggle value={dimanche} onValueChange={(v) => void changerDimanche(v)} accessibilityLabel={t.sunday.setting} />
           }
         />
       </ListGroup>
