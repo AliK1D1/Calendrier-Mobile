@@ -59,6 +59,7 @@ describe("pushPossible", () => {
 describe("routeDeNotification", () => {
   it("ouvre seulement les écrans prévus", () => {
     expect(routeDeNotification({ url: "/plans" })).toBe("/plans");
+    expect(routeDeNotification({ url: "/groupes" })).toBe("/groupes");
     expect(routeDeNotification({ url: "/groupe/0b6c3a51-8f6e-4a43-9d3f-2a8c1e5b7d90" })).toBe(
       "/groupe/0b6c3a51-8f6e-4a43-9d3f-2a8c1e5b7d90",
     );
