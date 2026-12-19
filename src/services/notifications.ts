@@ -3,7 +3,8 @@
  * src/features/notifications.ts ; ici, seulement les appels natifs et les réglages gardés sur
  * ce téléphone (localStorage d'expo-sqlite, comme l'apparence) :
  * - « Notifications des plans » (poussées) : activé ou non, et le jeton inscrit ;
- * - « Rappel avant un plan » : 0, 15, 30, 60 ou 120 minutes.
+ * - « Rappel avant un plan » : 0, 15, 30, 60 ou 120 minutes ;
+ * - « Rappel du dimanche » : activé par défaut (voir src/services/rappel-dimanche.ts).
  *
  * Les notifications poussées partent de la base de données (migration 0023 du site) ; le
  * téléphone s'y inscrit avec `register_push_token` et se retire en supprimant sa ligne de
@@ -18,6 +19,7 @@ import { AndroidImportance } from "expo-notifications";
 import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 
+import { CANAL_DIMANCHE, PREFIXE_DIMANCHE } from "@/features/rappelDimanche";
 import {
   CANAL_PLANS,
   CANAL_RAPPELS,
@@ -31,10 +33,12 @@ import {
   pushPossible,
   rappelsDesPlans,
 } from "@/features/notifications";
+import { t } from "@/services/i18n";
 
 const CLE_PUSH = "fc-notif-push";
 const CLE_JETON = "fc-notif-jeton";
 const CLE_RAPPEL = "fc-notif-rappel";
+const CLE_DIMANCHE = "fc-notif-dimanche";
 
 const natif = Platform.OS === "ios" || Platform.OS === "android";
 
@@ -58,15 +62,22 @@ function ecrire(cle: string, valeur: string | null) {
 export interface ReglagesNotif {
   push: boolean;
   rappel: MinutesRappel;
+  /** Rappel du dimanche (activé tant qu'on ne l'a pas coupé). */
+  dimanche: boolean;
 }
 
-let actuel: ReglagesNotif = { push: lire(CLE_PUSH) === "1", rappel: lireRappel(lire(CLE_RAPPEL)) };
+let actuel: ReglagesNotif = {
+  push: lire(CLE_PUSH) === "1",
+  rappel: lireRappel(lire(CLE_RAPPEL)),
+  dimanche: lire(CLE_DIMANCHE) !== "0",
+};
 const abonnes = new Set<() => void>();
 
 function changer(patch: Partial<ReglagesNotif>) {
   actuel = { ...actuel, ...patch };
   if (patch.push !== undefined) ecrire(CLE_PUSH, patch.push ? "1" : "0");
   if (patch.rappel !== undefined) ecrire(CLE_RAPPEL, String(patch.rappel));
+  if (patch.dimanche !== undefined) ecrire(CLE_DIMANCHE, patch.dimanche ? "1" : "0");
   for (const rappel of abonnes) rappel();
 }
 
@@ -78,6 +89,11 @@ function abonner(rappel: () => void) {
 }
 
 const lecture = () => actuel;
+
+/** Réglages actuels (hors React). */
+export function reglagesNotif(): ReglagesNotif {
+  return actuel;
+}
 
 /** Réglages de notification de ce téléphone ; l'écran se redessine quand ils changent. */
 export function useReglagesNotif(): ReglagesNotif {
@@ -107,10 +123,14 @@ async function creerCanaux() {
     name: "Rappels avant un plan",
     importance: AndroidImportance.HIGH,
   });
+  await Notifications.setNotificationChannelAsync(CANAL_DIMANCHE, {
+    name: t.sunday.channel,
+    importance: AndroidImportance.DEFAULT,
+  });
 }
 
 /** Demande la permission si besoin ; vrai si les notifications sont permises. */
-async function permission(demander: boolean): Promise<boolean> {
+export async function permission(demander: boolean): Promise<boolean> {
   if (!natif) return false;
   await creerCanaux();
   const actuelle = await Notifications.getPermissionsAsync();
@@ -200,6 +220,7 @@ export async function oublierCeTelephone(supabase: SupabaseClient): Promise<void
   try {
     await desinscrire(supabase);
     await annulerRappels();
+    await annulerDimanches();
   } catch (e) {
     console.error("Notifications :", e);
   }
@@ -215,14 +236,29 @@ export async function choisirRappel(minutes: MinutesRappel): Promise<Resultat> {
   return { ok: true };
 }
 
-async function annulerRappels() {
+async function annulerPrefixe(prefixe: string) {
   if (!natif) return;
   const prevues = await Notifications.getAllScheduledNotificationsAsync();
   await Promise.all(
     prevues
-      .filter((n) => n.identifier.startsWith("rappel-"))
+      .filter((n) => n.identifier.startsWith(prefixe))
       .map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)),
   );
+}
+
+const annulerRappels = () => annulerPrefixe("rappel-");
+
+/** Retire les rappels du dimanche programmés. */
+export const annulerDimanches = () => annulerPrefixe(PREFIXE_DIMANCHE);
+
+/** Interrupteur « Rappel du dimanche » ; demande la permission s'il en faut une. */
+export async function choisirDimanche(active: boolean): Promise<Resultat> {
+  if (active && natif && !(await permission(true))) {
+    return { ok: false, error: messageSansPush("refusees") };
+  }
+  changer({ dimanche: active });
+  if (!active) await annulerDimanches();
+  return { ok: true };
 }
 
 /**
